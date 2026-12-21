@@ -146,6 +146,15 @@ async function main() {
         'Check the credentials, or whether Sky asked for extra verification.');
     }
 
+    // Sky can pause an account for checks (seen 2026-12-21: "Your play has been
+    // paused at this moment due to some routine checks"). Unlocking it is for
+    // the account holder to do by hand, so the player stops and says so.
+    if (await page.getByText(/play has been paused|routine checks|unlock(ing)? your account/i)
+        .first().isVisible().catch(() => false)) {
+      throw new Error('Sky has paused this account for routine checks. Log in at ' +
+        'super6.skysports.com yourself and follow the steps to unlock it; the player will work again after that.');
+    }
+
     // 3. Played already, or open?
     const status = await detectState(page);
     if (status.state === 'played') {
@@ -153,7 +162,8 @@ async function main() {
       return;
     }
     if (status.state !== 'open') {
-      log('RESULT: Neither "Play for Free" nor "View Predictions" is showing. No round looks open right now.');
+      log('RESULT: Neither "Play for Free" nor "View Predictions" is showing. No round looks open right now. ' +
+        'If that seems wrong, check the 03-after-login screenshot.');
       return;
     }
 
