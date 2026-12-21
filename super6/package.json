@@ -1,0 +1,13 @@
+{
+  "name": "super6-player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plays Sky Sports Super6 automatically: Quick Picks plus Golden Goal 3.",
+  "type": "module",
+  "scripts": {
+    "play": "node play.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}
