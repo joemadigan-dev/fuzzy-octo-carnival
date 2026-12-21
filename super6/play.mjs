@@ -1,0 +1,215 @@
+// Super6 auto-player.
+// Logs in to https://super6.skysports.com/ and, if the current round has not
+// been played yet, submits Quick Picks with a Golden Goal of 3.
+//
+// Credentials come from the environment only: SUPER6_USERNAME, SUPER6_PASSWORD.
+// Optional: GOLDEN_GOAL (default 3), HEADLESS=false to watch it run,
+// DRY_RUN=true to stop just before "Submit Predictions".
+//
+// Exit codes: 0 = submitted or already played or no round open, 1 = error.
+// Screenshots of every key step land in ./artifacts so failures can be diagnosed.
+
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+
+const SITE = 'https://super6.skysports.com/';
+const USERNAME = process.env.SUPER6_USERNAME;
+const PASSWORD = process.env.SUPER6_PASSWORD;
+const GOLDEN_GOAL = process.env.GOLDEN_GOAL || '3';
+const HEADLESS = process.env.HEADLESS !== 'false';
+const DRY_RUN = process.env.DRY_RUN === 'true';
+const ART = new URL('./artifacts/', import.meta.url).pathname;
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+async function shot(page, name) {
+  try { await page.screenshot({ path: `${ART}${name}.png`, fullPage: true }); } catch {}
+}
+
+// Clicks "Allow Necessary Only" if the cookie banner is showing (in any frame).
+async function dismissCookies(page, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    for (const frame of page.frames()) {
+      const btn = frame.getByRole('button', { name: /allow necessary only/i }).first();
+      if (await btn.isVisible().catch(() => false)) {
+        await btn.click();
+        log('Cookie banner dismissed (Allow Necessary Only).');
+        await page.waitForTimeout(500);
+        return true;
+      }
+    }
+    await page.waitForTimeout(250);
+  }
+  return false;
+}
+
+// Returns the first visible locator from a list of candidates, or null.
+async function firstVisible(candidates, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    for (const loc of candidates) {
+      if (await loc.first().isVisible().catch(() => false)) return loc.first();
+    }
+    await new Promise(r => setTimeout(r, 300));
+  }
+  return null;
+}
+
+// Waits until the logged-in home page shows either "Play for Free" or "View Predictions".
+async function detectState(page, timeout = 30000) {
+  const play = page.getByRole('button', { name: /play for free/i })
+    .or(page.getByRole('link', { name: /play for free/i }));
+  const view = page.getByRole('button', { name: /view predictions/i })
+    .or(page.getByRole('link', { name: /view predictions/i }));
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    await dismissCookies(page, 300);
+    if (await view.first().isVisible().catch(() => false)) return { state: 'played' };
+    if (await play.first().isVisible().catch(() => false)) return { state: 'open', play: play.first() };
+    await page.waitForTimeout(500);
+  }
+  return { state: 'unknown' };
+}
+
+async function main() {
+  if (!USERNAME || !PASSWORD) throw new Error('SUPER6_USERNAME and SUPER6_PASSWORD must be set.');
+  mkdirSync(ART, { recursive: true });
+
+  const browser = await chromium.launch({ headless: HEADLESS, executablePath: process.env.CHROMIUM_PATH || undefined });
+  const context = await browser.newContext({
+    locale: 'en-GB',
+    timezoneId: 'Europe/London',
+    viewport: { width: 1280, height: 900 },
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+
+  try {
+    // 1. Home page and cookie banner.
+    log('Opening', SITE);
+    await page.goto(SITE, { waitUntil: 'domcontentloaded' });
+    await dismissCookies(page, 15000);
+    await shot(page, '01-home');
+
+    // 2. Login. The header button reads "Login / Register" (checked on the live site, Dec 2026).
+    await page.getByRole('link', { name: /login/i })
+      .or(page.getByRole('button', { name: /login/i })).first().click();
+    log('Clicked Login.');
+    await page.waitForLoadState('domcontentloaded');
+    await dismissCookies(page, 4000);
+    await shot(page, '02-login-page');
+
+    const title = await page.title();
+    if (/attention required|blocked|just a moment/i.test(title) ||
+        await page.getByText(/you have been blocked/i).isVisible().catch(() => false)) {
+      throw new Error('The Sky Bet login page blocked this connection (Cloudflare). ' +
+        'Run the player from a home network instead (see super6/README.md).');
+    }
+
+    // GUESS: the Sky Bet login form field selectors could not be inspected
+    // without credentials, so several likely candidates are tried in order.
+    const userField = await firstVisible([
+      page.getByLabel(/username|email/i),
+      page.locator('input[name="username"], input#username, input[name="email"], input[type="email"]'),
+      page.getByPlaceholder(/username|email/i),
+    ]);
+    if (!userField) throw new Error('Could not find the username field on the login page.');
+    await userField.fill(USERNAME);
+
+    const passField = await firstVisible([
+      page.getByLabel(/password/i),
+      page.locator('input[type="password"]'),
+    ]);
+    if (!passField) throw new Error('Could not find the password field on the login page.');
+    await passField.fill(PASSWORD);
+
+    // GUESS: submit button text.
+    const submit = await firstVisible([
+      page.getByRole('button', { name: /^(log ?in|sign ?in|continue)$/i }),
+      page.locator('button[type="submit"], input[type="submit"]'),
+    ]);
+    if (!submit) throw new Error('Could not find the login submit button.');
+    await submit.click();
+    log('Submitted login form.');
+
+    await page.waitForURL(/super6\.skysports\.com/, { timeout: 45000 }).catch(() => {});
+    await page.waitForLoadState('domcontentloaded');
+    await dismissCookies(page, 4000);
+    await shot(page, '03-after-login');
+    if (!/super6\.skysports\.com/.test(page.url())) {
+      throw new Error(`Login did not return to Super6 (still on ${page.url()}). ` +
+        'Check the credentials, or whether Sky asked for extra verification.');
+    }
+
+    // 3. Played already, or open?
+    const status = await detectState(page);
+    if (status.state === 'played') {
+      log('RESULT: "View Predictions" is showing, so this round is already played. Nothing to do.');
+      return;
+    }
+    if (status.state !== 'open') {
+      log('RESULT: Neither "Play for Free" nor "View Predictions" is showing. No round looks open right now.');
+      return;
+    }
+
+    // 4. Play for Free, Quick Picks, Golden Goal, Submit.
+    await status.play.click();
+    log('Clicked Play for Free.');
+    await page.waitForLoadState('domcontentloaded');
+    await dismissCookies(page, 2000);
+
+    const quick = await firstVisible([
+      page.getByRole('button', { name: /quick ?picks?/i }),
+      page.getByText(/quick ?picks?/i),
+    ], 20000);
+    if (!quick) throw new Error('Could not find the Quick Picks button.');
+    await quick.click();
+    log('Clicked Quick Picks.');
+    await page.waitForTimeout(1500);
+    await shot(page, '04-quick-picks');
+
+    // GUESS: the Golden Goal input. Tried by label, then by the input inside
+    // the section headed "Golden Goal", then by name/id.
+    const goldenSection = page.locator('section, div, fieldset')
+      .filter({ hasText: /golden goal/i }).last();
+    const golden = await firstVisible([
+      page.getByLabel(/golden goal|minute/i),
+      page.locator('input[name*="golden" i], input[id*="golden" i]'),
+      goldenSection.locator('input'),
+    ], 15000);
+    if (!golden) throw new Error('Could not find the Golden Goal field.');
+    await golden.scrollIntoViewIfNeeded();
+    await golden.fill('');
+    await golden.fill(GOLDEN_GOAL);
+    await golden.press('Tab').catch(() => {});
+    log(`Entered Golden Goal: ${GOLDEN_GOAL}.`);
+    await shot(page, '05-golden-goal');
+
+    const submitPreds = page.getByRole('button', { name: /submit predictions/i }).first();
+    await submitPreds.scrollIntoViewIfNeeded();
+    if (DRY_RUN) {
+      log('RESULT: DRY_RUN is set, so stopping before Submit Predictions. Everything up to here worked.');
+      return;
+    }
+    await submitPreds.click();
+    log('Clicked Submit Predictions.');
+    await page.waitForTimeout(4000);
+    await shot(page, '06-submitted');
+
+    const confirmed = await firstVisible([
+      page.getByRole('button', { name: /view predictions|edit predictions/i }),
+      page.getByText(/predictions (have been )?(submitted|saved)|good luck/i),
+    ], 15000);
+    log(confirmed
+      ? 'RESULT: Predictions submitted and confirmed.'
+      : 'RESULT: Submit was clicked, but no confirmation text was spotted. Check the 06-submitted screenshot.');
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(err => {
+  log('ERROR:', err.message);
+  process.exitCode = 1;
+});

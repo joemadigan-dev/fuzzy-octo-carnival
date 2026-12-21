@@ -1,0 +1,48 @@
+name: Super6 auto-play
+
+on:
+  schedule:
+    # GitHub cron runs in UTC. 09:00 UTC is 10am in summer (BST) and 10:00 UTC
+    # is 10am in winter (GMT). Running both is safe: once a round is played the
+    # second run sees "View Predictions" and does nothing.
+    - cron: '0 9 * * *'
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Stop before Submit Predictions (test only)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: super6
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: super6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - name: Play Super6
+        env:
+          SUPER6_USERNAME: ${{ secrets.SUPER6_USERNAME }}
+          SUPER6_PASSWORD: ${{ secrets.SUPER6_PASSWORD }}
+          GOLDEN_GOAL: '3'
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: npm run play
+      - name: Keep screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: super6-screenshots
+          path: super6/artifacts/
+          retention-days: 7
