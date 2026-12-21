@@ -6,7 +6,12 @@ set -e
 cd "$(dirname "$0")"
 DIR="$(pwd)"
 
-command -v node >/dev/null || { echo "Node.js is needed first: https://nodejs.org (LTS installer)"; exit 1; }
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+if ! command -v node >/dev/null; then
+  echo "Node.js is needed first. Opening the download page: install the LTS version, then run this again."
+  open "https://nodejs.org/en/download" 2>/dev/null || true
+  exit 1
+fi
 npm install
 npx playwright install chromium
 
@@ -32,4 +37,10 @@ mkdir -p logs
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load "$PLIST"
 echo "Installed. It will run daily at 10:00. Log: $DIR/logs/super6.log"
-echo "Test now with: launchctl start com.super6.player"
+echo
+echo "Running a test now (stops before Submit Predictions)..."
+SUPER6_USERNAME="$(security find-generic-password -s super6-player -a username -w)" \
+SUPER6_PASSWORD="$(security find-generic-password -s super6-player -a password -w)" \
+DRY_RUN=true node play.mjs || true
+echo
+echo "Done. Screenshots of the test are in $DIR/artifacts"
