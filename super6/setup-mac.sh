@@ -15,11 +15,16 @@ fi
 npm install
 npx playwright install chromium
 
-read -r -p "Super6 username or email: " U
-read -r -s -p "Super6 password: " P; echo
-security add-generic-password -U -s super6-player -a username -w "$U"
-security add-generic-password -U -s super6-player -a password -w "$P"
-unset U P
+# Asks for the login only if it isn't in the Keychain yet (or RESET_LOGIN=1).
+if [ -n "$RESET_LOGIN" ] || ! security find-generic-password -s super6-player -a password >/dev/null 2>&1; then
+  read -r -p "Super6 username or email: " U
+  read -r -s -p "Super6 password: " P; echo
+  security add-generic-password -U -s super6-player -a username -w "$U"
+  security add-generic-password -U -s super6-player -a password -w "$P"
+  unset U P
+else
+  echo "Using the Super6 login already saved in the Keychain."
+fi
 chmod +x run-mac.sh
 
 PLIST="$HOME/Library/LaunchAgents/com.super6.player.plist"
@@ -34,6 +39,10 @@ cat > "$PLIST" <<PL
 </dict></plist>
 PL
 mkdir -p logs
+# Older versions could echo the password into the log on an error: wipe any log that holds it.
+for f in logs/*.log logs/*.err; do
+  [ -f "$f" ] && security find-generic-password -s super6-player -a password -w | grep -qFf - "$f" && : > "$f" && echo "Cleared $f"
+done
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load "$PLIST"
 echo "Installed. It will run daily at 10:00. Log: $DIR/logs/super6.log"

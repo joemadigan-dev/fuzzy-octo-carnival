@@ -109,17 +109,21 @@ async function main() {
 
     // GUESS: the Sky Bet login form field selectors could not be inspected
     // without credentials, so several likely candidates are tried in order.
+    // Only <input> elements are considered, so toggles and buttons that share
+    // a label (e.g. "Show password") are never picked.
     const userField = await firstVisible([
-      page.getByLabel(/username|email/i),
-      page.locator('input[name="username"], input#username, input[name="email"], input[type="email"]'),
-      page.getByPlaceholder(/username|email/i),
+      page.locator('input[name="username"], input#username, input[name="email"], input[type="email"], input[autocomplete="username"]'),
+      page.locator('input:not([type="password"]):not([type="hidden"]):not([type="checkbox"])').and(page.getByLabel(/username|email/i)),
+      page.locator('input').and(page.getByPlaceholder(/username|email/i)),
     ]);
     if (!userField) throw new Error('Could not find the username field on the login page.');
     await userField.fill(USERNAME);
 
+    // Checked on Joe's Mac run: the label "password" also matches a
+    // "Show password" toggle button, so the real input is targeted by type.
     const passField = await firstVisible([
-      page.getByLabel(/password/i),
       page.locator('input[type="password"]'),
+      page.locator('input').and(page.getByLabel(/password/i)),
     ]);
     if (!passField) throw new Error('Could not find the password field on the login page.');
     await passField.fill(PASSWORD);
@@ -209,7 +213,17 @@ async function main() {
   }
 }
 
+// Error messages from Playwright include a call log that can contain the
+// values being typed. Keep only the first line and mask the credentials.
+function safeError(err) {
+  let msg = String(err?.message || err).split('\n')[0];
+  for (const secret of [PASSWORD, USERNAME]) {
+    if (secret) msg = msg.split(secret).join('***');
+  }
+  return msg;
+}
+
 main().catch(err => {
-  log('ERROR:', err.message);
+  log('ERROR:', safeError(err));
   process.exitCode = 1;
 });
