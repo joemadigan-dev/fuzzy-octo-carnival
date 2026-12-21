@@ -14,24 +14,27 @@ What it does on each run:
 
 Screenshots of each step are saved in `artifacts/` (and attached to each GitHub run).
 
-## Option A: GitHub Actions (nothing to keep switched on)
+## Setup (Mac)
 
-1. In the repo, open **Settings > Secrets and variables > Actions > New repository secret**.
-2. Add `SUPER6_USERNAME` (your Sky login) and `SUPER6_PASSWORD`.
-3. Open **Actions > Super6 auto-play > Run workflow**, tick *dry run*, and run it once to test.
+Open Terminal and paste:
 
-It runs at 09:00 and 10:00 UTC daily (10am UK in both summer and winter time; the
-second run simply sees the round is already played).
+```
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/joemadigan-dev/fuzzy-octo-carnival/claude/stock-market-dashboard-Ygfdf/super6/install-mac.sh)"
+```
 
-**Known risk:** the Sky Bet login page sits behind Cloudflare, which blocked a test
-from a cloud server. GitHub's servers may be blocked the same way. If a run fails with
-"blocked this connection (Cloudflare)", use Option B.
+It downloads the player to `~/super6-player`, installs what it needs, asks for the Super6
+login (stored in the macOS Keychain, never in a file), schedules a run at 10:00 every day,
+and does one test run that stops before Submit Predictions. If the Mac is asleep at 10:00,
+it runs when the Mac wakes. Log: `~/super6-player/logs/super6.log`.
 
-## Option B: your Mac
+Node.js must be installed first (https://nodejs.org, LTS). The installer opens that page if it's missing.
 
-From this `super6` folder, run `./setup-mac.sh` once. It installs what's needed, asks for
-the login (stored in the macOS Keychain, never in a file), and schedules a run at 10:00
-every day. If the Mac is asleep at 10:00 it runs when the Mac wakes. Log: `logs/super6.log`.
+To stop it: `launchctl unload ~/Library/LaunchAgents/com.super6.player.plist`
+
+## GitHub Actions (manual only)
+
+The Sky Bet login page is behind Cloudflare, which blocks GitHub's servers, so the daily
+GitHub schedule is switched off. The workflow can still be run by hand from the Actions tab.
 
 ## Running by hand
 

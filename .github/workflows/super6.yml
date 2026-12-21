@@ -1,12 +1,9 @@
 name: Super6 auto-play
 
 on:
-  schedule:
-    # GitHub cron runs in UTC. 09:00 UTC is 10am in summer (BST) and 10:00 UTC
-    # is 10am in winter (GMT). Running both is safe: once a round is played the
-    # second run sees "View Predictions" and does nothing.
-    - cron: '0 9 * * *'
-    - cron: '0 10 * * *'
+  # The daily schedule is switched off: Cloudflare blocks the Sky Bet login
+  # from GitHub's servers, so the player runs from a Mac instead (see
+  # super6/README.md). This workflow stays for manual runs only.
   workflow_dispatch:
     inputs:
       dry_run:
