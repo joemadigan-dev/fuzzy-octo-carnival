@@ -1,7 +1,7 @@
 # Super6 auto-player
 
-Plays [Sky Sports Super6](https://super6.skysports.com/) every day at 10am UK time
-so a round is never missed.
+Plays [Sky Sports Super6](https://super6.skysports.com/) at 10am UK time on Tuesdays and
+Saturdays, late enough for Quick Picks to reflect what other players have picked.
 
 What it does on each run:
 
@@ -23,11 +23,13 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/joemadigan-dev/fuzzy-oct
 ```
 
 It downloads the player to `~/super6-player`, installs what it needs, asks for the Super6
-login (stored in the macOS Keychain, never in a file), schedules a run at 10:00 every day,
+login (stored in the macOS Keychain, never in a file), schedules a run at 10:00 on Tuesdays and Saturdays,
 and does one test run that stops before Submit Predictions. If the Mac is asleep at 10:00,
 it runs when the Mac wakes. Log: `~/super6-player/logs/super6.log`.
 
 Node.js must be installed first (https://nodejs.org, LTS). The installer opens that page if it's missing.
+
+To update without a test login, put `SKIP_TEST=1 ` in front of the install line.
 
 To stop it: `launchctl unload ~/Library/LaunchAgents/com.super6.player.plist`
 

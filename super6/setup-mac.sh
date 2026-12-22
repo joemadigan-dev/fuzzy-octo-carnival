@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-off setup for running the Super6 player on a Mac every day at 10:00.
+# One-off setup for running the Super6 player on a Mac at 10:00 on Tuesdays and Saturdays.
 # Stores the login in the macOS Keychain (never in a file) and installs a
 # launchd job. If the Mac is asleep at 10:00, launchd runs it when it wakes.
 set -e
@@ -34,7 +34,10 @@ cat > "$PLIST" <<PL
 <plist version="1.0"><dict>
   <key>Label</key><string>com.super6.player</string>
   <key>ProgramArguments</key><array><string>$DIR/run-mac.sh</string></array>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StartCalendarInterval</key><array>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
   <key>StandardErrorPath</key><string>$DIR/logs/launchd.err</string>
 </dict></plist>
 PL
@@ -45,7 +48,11 @@ for f in logs/*.log logs/*.err; do
 done
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load "$PLIST"
-echo "Installed. It will run daily at 10:00. Log: $DIR/logs/super6.log"
+echo "Installed. It will run at 10:00 on Tuesdays and Saturdays. Log: $DIR/logs/super6.log"
+if [ -n "$SKIP_TEST" ]; then
+  echo "Skipping the test run (SKIP_TEST is set)."
+  exit 0
+fi
 echo
 echo "Running a test now (stops before Submit Predictions)..."
 SUPER6_USERNAME="$(security find-generic-password -s super6-player -a username -w)" \
