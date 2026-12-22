@@ -74,6 +74,63 @@ async function detectState(page, timeout = 30000) {
   return { state: 'unknown' };
 }
 
+// Clicks a button; if something covers it (e.g. a late cookie banner or a
+// pop-up), dismisses the banner, presses Escape and tries again.
+async function robustClick(page, locator) {
+  try {
+    await locator.click({ timeout: 8000 });
+    return;
+  } catch (first) {
+    log('Click was blocked, retrying after clearing banners.');
+    await dismissCookies(page, 2000);
+    await page.keyboard.press('Escape').catch(() => {});
+    await locator.scrollIntoViewIfNeeded().catch(() => {});
+    await locator.click({ timeout: 12000 });
+  }
+}
+
+async function fillGoldenGoal(page, minute) {
+  const section = page.locator('section, div, fieldset')
+    .filter({ hasText: /golden goal/i })
+    .filter({ has: page.locator('input, select') }).last();
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    const select = page.locator('select').filter({ hasText: /predict the minute/i })
+      .or(section.locator('select')).first();
+    if (await select.isVisible().catch(() => false)) {
+      await select.scrollIntoViewIfNeeded();
+      await select.selectOption({ label: String(minute) })
+        .catch(() => select.selectOption(String(minute)));
+      return;
+    }
+    const input = page.getByPlaceholder(/predict the minute|golden goal/i)
+      .or(page.locator('input[name*="golden" i], input[id*="golden" i]'))
+      .or(section.locator('input:not([type="hidden"])')).first();
+    if (await input.isVisible().catch(() => false)) {
+      await input.scrollIntoViewIfNeeded();
+      await input.click();
+      await input.fill('');
+      await input.pressSequentially(String(minute));
+      await input.press('Tab').catch(() => {});
+      return;
+    }
+    // Last resort: the box may be a button that opens an input.
+    const opener = page.getByText(/predict the minute/i).first();
+    if (await opener.isVisible().catch(() => false)) {
+      await opener.click().catch(() => {});
+      await page.waitForTimeout(800);
+      const focused = page.locator('input:focus');
+      if (await focused.count()) {
+        await focused.pressSequentially(String(minute));
+        await focused.press('Tab').catch(() => {});
+        return;
+      }
+    }
+    await page.waitForTimeout(400);
+  }
+  throw new Error('Could not find the Golden Goal field.');
+}
+
 async function main() {
   if (!USERNAME || !PASSWORD) throw new Error('SUPER6_USERNAME and SUPER6_PASSWORD must be set.');
   mkdirSync(ART, { recursive: true });
@@ -170,7 +227,7 @@ async function main() {
     }
 
     // 4. Play for Free, Quick Picks, Golden Goal, Submit.
-    await status.play.click();
+    await robustClick(page, status.play);
     log('Clicked Play for Free.');
     await page.waitForLoadState('domcontentloaded');
     await dismissCookies(page, 2000);
@@ -180,25 +237,16 @@ async function main() {
       page.getByText(/quick ?picks?/i),
     ], 20000);
     if (!quick) throw new Error('Could not find the Quick Picks button.');
-    await quick.click();
+    await robustClick(page, quick);
     log('Clicked Quick Picks.');
     await page.waitForTimeout(1500);
     await shot(page, '04-quick-picks');
 
     // GUESS: the Golden Goal input. Tried by label, then by the input inside
     // the section headed "Golden Goal", then by name/id.
-    const goldenSection = page.locator('section, div, fieldset')
-      .filter({ hasText: /golden goal/i }).last();
-    const golden = await firstVisible([
-      page.getByLabel(/golden goal|minute/i),
-      page.locator('input[name*="golden" i], input[id*="golden" i]'),
-      goldenSection.locator('input'),
-    ], 15000);
-    if (!golden) throw new Error('Could not find the Golden Goal field.');
-    await golden.scrollIntoViewIfNeeded();
-    await golden.fill('');
-    await golden.fill(GOLDEN_GOAL);
-    await golden.press('Tab').catch(() => {});
+    // Seen on the live site (Joe's run, 22 Dec 2026): the Golden Goal box is
+    // labelled "Predict the minute". Handles it being a text input or a <select>.
+    await fillGoldenGoal(page, GOLDEN_GOAL);
     log(`Entered Golden Goal: ${GOLDEN_GOAL}.`);
     await shot(page, '05-golden-goal');
 
@@ -208,7 +256,7 @@ async function main() {
       log('RESULT: DRY_RUN is set, so stopping before Submit Predictions. Everything up to here worked.');
       return;
     }
-    await submitPreds.click();
+    await robustClick(page, submitPreds);
     log('Clicked Submit Predictions.');
     await page.waitForTimeout(4000);
     await shot(page, '06-submitted');
@@ -220,6 +268,9 @@ async function main() {
     log(confirmed
       ? 'RESULT: Predictions submitted and confirmed.'
       : 'RESULT: Submit was clicked, but no confirmation text was spotted. Check the 06-submitted screenshot.');
+  } catch (err) {
+    await shot(page, '99-error');
+    throw err;
   } finally {
     await browser.close();
   }
