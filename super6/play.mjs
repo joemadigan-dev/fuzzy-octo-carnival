@@ -18,7 +18,9 @@ const PASSWORD = process.env.SUPER6_PASSWORD;
 const GOLDEN_GOAL = process.env.GOLDEN_GOAL || '3';
 const HEADLESS = process.env.HEADLESS !== 'false';
 const DRY_RUN = process.env.DRY_RUN === 'true';
-const ART = new URL('./artifacts/', import.meta.url).pathname;
+const ART = process.env.ARTIFACTS_DIR
+  ? process.env.ARTIFACTS_DIR.replace(/\/?$/, '/')
+  : new URL('./artifacts/', import.meta.url).pathname;
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 

@@ -1,10 +1,20 @@
 #!/bin/bash
-# Runs the Super6 player on a Mac, reading the login from the macOS Keychain.
-# Called by launchd every day at 10:00 (see setup-mac.sh).
+# Runs the Super6 player on a Mac for one account, reading its login from the
+# macOS Keychain. Called by launchd (see setup-mac.sh).
+#   run-mac.sh            -> the original account (Keychain service "super6-player")
+#   run-mac.sh <profile>  -> another account (Keychain service "super6-player-<profile>")
+# GOLDEN_GOAL is set per account in its launchd job.
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-export SUPER6_USERNAME="$(security find-generic-password -s super6-player -a username -w)"
-export SUPER6_PASSWORD="$(security find-generic-password -s super6-player -a password -w)"
+PROFILE="$1"
+if [ -n "$PROFILE" ]; then
+  SERVICE="super6-player-$PROFILE"; LOG="logs/$PROFILE.log"; export ARTIFACTS_DIR="$(pwd)/artifacts/$PROFILE"
+else
+  SERVICE="super6-player"; LOG="logs/super6.log"
+fi
+export SUPER6_USERNAME="$(security find-generic-password -s "$SERVICE" -a username -w)"
+export SUPER6_PASSWORD="$(security find-generic-password -s "$SERVICE" -a password -w)"
 export GOLDEN_GOAL="${GOLDEN_GOAL:-3}"
 mkdir -p logs
-node play.mjs >> logs/super6.log 2>&1
+# caffeinate keeps the Mac awake until the run finishes.
+caffeinate -i node play.mjs >> "$LOG" 2>&1

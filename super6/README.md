@@ -29,6 +29,18 @@ it runs when the Mac wakes. Log: `~/super6-player/logs/super6.log`.
 
 Node.js must be installed first (https://nodejs.org, LTS). The installer opens that page if it's missing.
 
+### A second account
+
+Each extra account gets its own Keychain login, schedule, log and screenshots. From
+`~/super6-player`:
+
+```
+PROFILE=joe HOUR=11 GOLDEN_GOAL=5 ./setup-mac.sh
+```
+
+Log: `logs/joe.log`, screenshots: `artifacts/joe/`. Stop it with
+`launchctl unload ~/Library/LaunchAgents/com.super6.player.joe.plist`.
+
 To update without a test login, put `SKIP_TEST=1 ` in front of the install line.
 
 To stop it: `launchctl unload ~/Library/LaunchAgents/com.super6.player.plist`
