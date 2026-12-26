@@ -62,8 +62,10 @@ async function firstVisible(candidates, timeout = 15000) {
 async function detectState(page, timeout = 30000) {
   const play = page.getByRole('button', { name: /play for free/i })
     .or(page.getByRole('link', { name: /play for free/i }));
-  const view = page.getByRole('button', { name: /view predictions/i })
-    .or(page.getByRole('link', { name: /view predictions/i }));
+  // A played round shows "View Predictions", or "Edit Predictions" while the
+  // round is still open for changes (seen on Joe's account, 26 Dec 2026).
+  const view = page.getByRole('button', { name: /(view|edit) predictions/i })
+    .or(page.getByRole('link', { name: /(view|edit) predictions/i }));
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     await dismissCookies(page, 300);
@@ -217,7 +219,7 @@ async function main() {
     // 3. Played already, or open?
     const status = await detectState(page);
     if (status.state === 'played') {
-      log('RESULT: "View Predictions" is showing, so this round is already played. Nothing to do.');
+      log('RESULT: "View/Edit Predictions" is showing, so this round is already played. Nothing to do.');
       return;
     }
     if (status.state !== 'open') {
